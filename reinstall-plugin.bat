@@ -1,5 +1,6 @@
 @echo off
 setlocal
+set "MATH_INPUT_SOURCE=%~dp0"
 powershell -NoProfile -Command "$c = Get-Content -LiteralPath '%~f0' -Raw -Encoding UTF8; $m = $c.LastIndexOf('#__POWERSHELL__#'); if ($m -lt 0) { Write-Host 'ERROR: script body marker not found' -ForegroundColor Red; exit 1 }; Invoke-Expression ($c.Substring($m + 16))"
 exit /b %ERRORLEVEL%
 #__POWERSHELL__#
@@ -101,18 +102,23 @@ if ($html -match $loaderPattern) {
     Write-Ok "已向 window.html 注入 loader（备份: window.html.math-input.bak）"
 }
 
-# ---- 5. 校验插件用户文件（不修改，仅提示） ----
+# ---- 5. 同步插件文件（工作区版本为准） ----
 $pluginsDir = "$env:APPDATA\Typora\plugins"
-$missing = @()
-if (-not (Test-Path "$pluginsDir\loader.js"))                      { $missing += 'loader.js' }
-if (-not (Test-Path "$pluginsDir\settings\plugins.json"))          { $missing += 'settings\plugins.json' }
-if (-not (Test-Path "$pluginsDir\plugins\math-input\main.js"))     { $missing += 'plugins\math-input\' }
-if ($missing.Count) {
-    Write-Fail ("插件用户文件缺失: " + ($missing -join ', '))
-    Write-Host "    请从仓库重新下载插件文件到 $pluginsDir" -ForegroundColor Yellow
-    exit 1
+$pluginSource = $env:MATH_INPUT_SOURCE
+$pluginDest = Join-Path $pluginsDir 'plugins\math-input'
+foreach ($name in @('main.js','manifest.json','style.css')) {
+    if (-not (Test-Path (Join-Path $pluginSource $name))) {
+        Write-Fail "工作区插件文件缺失: $name"
+        exit 1
+    }
 }
-Write-Ok "插件用户文件齐全。"
+New-Item -ItemType Directory -Path $pluginDest -Force | Out-Null
+Copy-Item (Join-Path $pluginSource 'main.js') (Join-Path $pluginDest 'main.js') -Force
+Copy-Item (Join-Path $pluginSource 'manifest.json') (Join-Path $pluginDest 'manifest.json') -Force
+Copy-Item (Join-Path $pluginSource 'style.css') (Join-Path $pluginDest 'style.css') -Force
+if (-not (Test-Path "$pluginsDir\loader.js")) { Write-Fail "社区插件 loader 缺失: $pluginsDir\loader.js"; exit 1 }
+if (-not (Test-Path "$pluginsDir\settings\plugins.json")) { Write-Fail "插件设置缺失: $pluginsDir\settings\plugins.json"; exit 1 }
+Write-Ok "已同步 math-input 文件。"
 
 Write-Host ""
 Write-Ok "完成。重新打开 Typora，math-input 插件即恢复。"

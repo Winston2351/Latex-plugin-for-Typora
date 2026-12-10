@@ -337,6 +337,12 @@ function parseQuery(lineBefore) {
   return { query: m[1], startCh: m.index }
 }
 
+function isCompleteCommand(lineBefore) {
+  const parsed = parseQuery(lineBefore)
+  const command = parsed && COMMAND_MAP.get(parsed.query)
+  return Boolean(command && command.insert === lineBefore.slice(parsed.startCh))
+}
+
 function matchCommands(query) {
   if (query === '') return HOT.map(n => COMMAND_MAP.get(n)).filter(Boolean)
   const cnMode = isChinese(query[0])
@@ -790,6 +796,7 @@ class BlockMathController {
   }
 
   _handleKey(e) {
+    if (e.isComposing || e.keyCode === 229) return
     // 候选 UI 激活时优先处理。
     // 左右键不拦截：交回 CodeMirror 原生移动光标，弹窗随光标处查询自动刷新/关闭。
     if (this.active && this.ui.mode && this.ui.owner === this) {
@@ -800,7 +807,16 @@ class BlockMathController {
             e.preventDefault(); e.stopPropagation(); this.ui.next(); return true
           case 'ArrowUp':
             e.preventDefault(); e.stopPropagation(); this.ui.prev(); return true
-          case ' ': case 'Tab':
+          case ' ': {
+            const cur = this.cm.getCursor()
+            if (isCompleteCommand(this.cm.getLine(cur.line).slice(0, cur.ch))) {
+              this.ui.hide(this)
+              this.active = false
+              return
+            }
+            e.preventDefault(); e.stopPropagation(); this._apply(this.ui.current()); return true
+          }
+          case 'Tab':
             e.preventDefault(); e.stopPropagation(); this._apply(this.ui.current()); return true
           case 'Enter':
             this._close(); return // 放行换行
@@ -1066,6 +1082,7 @@ class InlineMathController {
   }
 
   _handleKey(e) {
+    if (this.composing || e.isComposing || e.keyCode === 229) return
     // CodeMirror 场景交给 BlockMathController
     if (e.target && e.target.tagName === 'TEXTAREA' && e.target.closest && e.target.closest('.CodeMirror')) return
     // 行内公式源码内 Tab 无合法用途（Typora 原生会插入 \t 污染 LaTeX 源码）：
@@ -1083,7 +1100,15 @@ class InlineMathController {
           e.preventDefault(); e.stopPropagation(); this.ui.next(); return
         case 'ArrowUp':
           e.preventDefault(); e.stopPropagation(); this.ui.prev(); return
-        case ' ': case 'Tab':
+        case ' ': {
+          const ctx = this._mathContext()
+          if (ctx && isCompleteCommand(ctx.node.textContent.slice(0, ctx.offset))) {
+            this._close()
+            return
+          }
+          e.preventDefault(); e.stopPropagation(); this._apply(this.ui.current()); return
+        }
+        case 'Tab':
           e.preventDefault(); e.stopPropagation(); this._apply(this.ui.current()); return
         case 'Enter':
           this._close(); return
